@@ -22,6 +22,40 @@ west zephyr-export && pip install -r zephyr/scripts/requirements.txt
 Also needed: the Zephyr SDK and STM32CubeProgrammer (on WSL, the Windows install is used:
 the USB device re-enumerates during loading, faster than `usbipd` can re-attach it).
 
+## First time with a board
+
+The STM32MP215F-DK has no internal flash: it boots from the microSD card. Nothing on the
+board needs to be programmed beforehand, and any existing card content (e.g. an OpenSTLinux
+image) is overwritten by the first flash.
+
+1. **Card**: put a microSD card (any size, 64 MB used) into the board's slot. A blank card is fine.
+2. **Cables**:
+   - the ST-LINK USB port: power + console (virtual COM port, 115200 8N1)
+   - the USB-C port: USB download for CubeProgrammer (DFU)
+3. **Switches**: all four boot switches to 0 (USB boot), then press reset.
+4. **Check the connection**: `STM32_Programmer_CLI -l usb` lists a device `STM32MP21xx` in DFU mode.
+5. **Build and flash** (see below): `west mp215-flash`. It ends with `Flashing service completed successfully`.
+6. **Boot from the card**: BOOT0 = 1, others 0, press reset. The console shows the TF-A banner,
+   then the A35 Zephyr output. The board now boots this way on every power-up.
+
+After that, every update is: switches 0000, reset, `west mp215-flash`, BOOT0 = 1, reset.
+For quick tests without touching the card use `west mp215-run` instead.
+
+### On WSL
+
+USB devices reach WSL through `usbipd`:
+
+- attach the **ST-LINK** to WSL for the console: `usbipd attach --wsl --busid <id>` (admin PowerShell)
+- leave the **DFU device** (`STM32 Bootloader`, `0483:df11`) on the Windows side: the commands run
+  the Windows CubeProgrammer, because the device reconnects several times during loading, faster
+  than `usbipd` can re-attach it. Install STM32CubeProgrammer on Windows (default path), or set
+  `MP215_CUBEPROG` to its `STM32_Programmer_CLI.exe`.
+
+### Without USB-C download
+
+`west mp215-sdimg` writes a card image; write it with Balena Etcher or
+`dd if=build/mp215-sdcard.img of=/dev/sdX bs=1M conv=fsync` from a card reader, then boot with BOOT0 = 1.
+
 ## Build
 
 One sysbuild build produces both images (`apps/hello/a35` and `apps/hello/m33`; the top level only holds the sysbuild glue):

@@ -123,6 +123,22 @@ west mp215-run
 The A35 console shows `Master core received a message: 1, 3, 5 ...`; the M33 side prints on
 its console (VCPM33).
 
+## Network for the M33 (Ethernet bridge)
+
+`apps/eth_bridge`: the M33 gets its own MAC and IP address on the LAN. A small Ethernet driver
+(`drivers/ethernet/eth_shm.c`, compatible `zephyr,shm-ethernet`) links the cores: one ring of
+1536-byte frame slots per direction in shared DDR, IPCC1 as doorbell. On the A35, Zephyr's
+Ethernet bridge joins that link with the RJ45 port.
+
+```bash
+west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/eth_bridge
+west mp215-run
+```
+
+The M33 prints its DHCP address on its console (VCPM33) and answers ping.
+Open: the A35 itself gets no address yet (DHCP on Zephyr's bridge interface fails to send its
+broadcasts); forwarding for the M33 works.
+
 ## Memory map (DDR)
 
 | Range | Use | Access |
@@ -136,6 +152,8 @@ its console (VCPM33).
 | Path | Content |
 |---|---|
 | `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
+| `apps/eth_bridge` | example: LAN access for the M33 through the A35 |
+| `drivers/ethernet` | `zephyr,shm-ethernet`: Ethernet between cores over shared memory |
 | `apps/rpmsg_ping` | example: RPMsg between the A35 and the M33 |
 | `apps/hello` | example: `a35/` and `m33/` apps, built together by sysbuild or each on its own |
 | `scripts/` | the `west mp215-*` commands |
@@ -162,7 +180,7 @@ mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src
 ## Limitations
 
 - IWDG is not running; a product should have Zephyr feed it instead.
-- The M33 has no network access yet: RPMsg works, a network link over it is still to be written.
+- The A35 has no IP address of its own while bridging (Zephyr bridge interface + DHCP).
 - The Cube ADC and UART-DMA LL helpers truncate pointers on AArch64; fix before using those on the A35.
 
 ## License

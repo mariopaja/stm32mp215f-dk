@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Point-to-point Ethernet link between two cores over shared memory, with an
+  IPM device (e.g. the STM32 IPCC) as doorbell. Both cores describe the same
+  memory region and IPM channel; exactly one of them is the host.
+
+compatible: "zephyr,shm-ethernet"
+
+include: ethernet-controller.yaml
+
+properties:
+  memory-region:
+    type: phandle
+    required: true
+    description: Shared memory holding both frame rings, uncached on both cores.
+  ipm:
+    type: phandle
+    required: true
+    description: IPM device used to signal the other core.
+  ipm-channel:
+    type: int
+    default: 0
+  host:
+    type: boolean
+    description: |
+      Set on the core that initializes the link. The other core must be
+      running before the host starts (e.g. the M33 started by BL2).

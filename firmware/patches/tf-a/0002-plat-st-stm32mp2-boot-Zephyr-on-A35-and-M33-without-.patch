@@ -1,0 +1,207 @@
+From af2897d02fcb17bf12a61677d1d738c979b272c6 Mon Sep 17 00:00:00 2001
+From: Mario Paja <mariopaja@hotmail.com>
+Date: Thu, 3 Dec 2026 18:09:32 +0100
+Subject: [PATCH 2/2] plat: st: stm32mp2: boot Zephyr on A35 and M33 without
+ OP-TEE
+
+Fixes for STM32MP_M33_FW=1 found on STM32MP215F-DK, with SPD=none:
+
+- Give the M33 image its own ID: SCP_BL2_IMAGE_ID (2) is reused as
+  HW_CONFIG_ID on this platform, so both descriptors collided.
+- Open the Zephyr DDR windows (M33 at DDR base, A35 at BL33 base) to the
+  normal world with RISAF regions. Without OP-TEE nothing does it, and
+  non-secure regions refuse secure writes, so BL2 remaps those windows
+  non-secure to load the images.
+- Leave IWDG1 stopped: nothing feeds it without U-Boot/Linux.
+
+Signed-off-by: Mario Paja <mariopaja@hotmail.com>
+---
+ fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi | 12 ++++++
+ fdts/stm32mp215f-dk.dts                      |  5 +++
+ plat/st/common/stm32mp_fconf_io.c            |  2 +-
+ plat/st/stm32mp2/bl2_plat_setup.c            | 41 +++++++++++++++++++-
+ plat/st/stm32mp2/include/plat_tbbr_img_def.h |  7 ++++
+ plat/st/stm32mp2/plat_bl2_mem_params_desc.c  |  2 +-
+ plat/st/stm32mp2/stm32mp2_def.h              | 11 +++++-
+ 7 files changed, 75 insertions(+), 5 deletions(-)
+
+diff --git a/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi b/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
+index 813bf36..c1cb0cd 100644
+--- a/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
++++ b/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
+@@ -30,5 +30,17 @@
+ 			reg = <0x0 0x82000000 0x0 0x2000000>;
+ 			st,protreg = <RISAFPROT(RISAF_REG_ID(8), RIF_CID0_BF|RIF_CID1_BF, RIF_CID0_BF|RIF_CID1_BF, RIF_UNUSED, RIF_SEC, RIF_ENC_EN, RIF_BREN_EN)>;
+ 		};
++#if STM32MP_M33_FW
++		/* No OP-TEE to open DDR to the normal world: Zephyr on M33 (CID2) */
++		m33_ddr: m33-ddr@80000000 {
++			reg = <0x0 0x80000000 0x0 0x1400000>;
++			st,protreg = <RISAFPROT(RISAF_REG_ID(1), RIF_CID1_BF|RIF_CID2_BF, RIF_CID1_BF|RIF_CID2_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
++		};
++		/* ... and on A35 (CID1) as BL33 */
++		a35_ddr: a35-ddr@84000000 {
++			reg = <0x0 0x84000000 0x0 0x2000000>;
++			st,protreg = <RISAFPROT(RISAF_REG_ID(2), RIF_CID1_BF, RIF_CID1_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
++		};
++#endif
+ 	};
+ };
+diff --git a/fdts/stm32mp215f-dk.dts b/fdts/stm32mp215f-dk.dts
+index e27a20d..b07ed29 100644
+--- a/fdts/stm32mp215f-dk.dts
++++ b/fdts/stm32mp215f-dk.dts
+@@ -140,7 +140,12 @@
+ 
+ &iwdg1 {
+ 	timeout-sec = <32>;
++#if STM32MP_M33_FW
++	/* Nothing feeds it without U-Boot/Linux: keep it stopped for Zephyr */
++	status = "disabled";
++#else
+ 	status = "okay";
++#endif
+ };
+ 
+ &pka {
+diff --git a/plat/st/common/stm32mp_fconf_io.c b/plat/st/common/stm32mp_fconf_io.c
+index f11aab7..878275f 100644
+--- a/plat/st/common/stm32mp_fconf_io.c
++++ b/plat/st/common/stm32mp_fconf_io.c
+@@ -133,7 +133,7 @@ static const struct policies_load_info load_info[FCONF_ST_IO_UUID_NUMBER] = {
+ 	{BL32_EXTRA2_IMAGE_ID, "bl32_extra2_uuid"},
+ 	{BL33_IMAGE_ID, "bl33_uuid"},
+ #if STM32MP_M33_FW
+-	{SCP_BL2_IMAGE_ID, "scp_bl2_uuid"},
++	{STM32MP_M33_FW_ID, "scp_bl2_uuid"},
+ #endif
+ 	{HW_CONFIG_ID, "hw_cfg_uuid"},
+ 	{TOS_FW_CONFIG_ID, "tos_fw_cfg_uuid"},
+diff --git a/plat/st/stm32mp2/bl2_plat_setup.c b/plat/st/stm32mp2/bl2_plat_setup.c
+index 1dbf7f8..386ec53 100644
+--- a/plat/st/stm32mp2/bl2_plat_setup.c
++++ b/plat/st/stm32mp2/bl2_plat_setup.c
+@@ -697,6 +697,42 @@ static void prepare_encryption(void)
+  * This function can be used by the platforms to update/use image
+  * information for given `image_id`.
+  ******************************************************************************/
++#if STM32MP_M33_FW
++/*
++ * Without OP-TEE, the fw-config RISAF regions open DDR to the normal world before
++ * the images are loaded, and they refuse secure writes: map those windows
++ * non-secure so BL2 loads the Zephyr images with NS transactions.
++ */
++static void map_zephyr_ns_ddr(void)
++{
++	const uintptr_t m33_end = STM32MP_DDR_BASE + STM32MP_M33_NS_SIZE;
++	const uintptr_t a35_end = STM32MP_BL33_BASE + STM32MP_A35_NS_SIZE;
++	const struct {
++		uintptr_t base;
++		size_t size;
++		unsigned int attr;
++	} map[] = {
++		{ STM32MP_DDR_BASE, STM32MP_M33_NS_SIZE, MT_NS },
++		{ m33_end, STM32MP_BL33_BASE - m33_end, MT_SECURE },
++		{ STM32MP_BL33_BASE, STM32MP_A35_NS_SIZE, MT_NS },
++		{ a35_end, STM32MP_DDR_BASE + STM32MP_DDR_MAX_SIZE - a35_end, MT_SECURE },
++	};
++	unsigned int i;
++
++	if (stm32mp_unmap_ddr() != 0) {
++		panic();
++	}
++
++	for (i = 0U; i < ARRAY_SIZE(map); i++) {
++		if (mmap_add_dynamic_region(map[i].base, map[i].base, map[i].size,
++					    MT_MEMORY | MT_RW | map[i].attr) != 0) {
++			ERROR("BL2: DDR remap %u failed\n", i);
++			panic();
++		}
++	}
++}
++#endif
++
+ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ {
+ 	int err = 0;
+@@ -743,6 +779,9 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ 		set_config_info(STM32MP_FW_CONFIG_BASE, ~0UL, STM32MP_FW_CONFIG_MAX_SIZE,
+ 				FW_CONFIG_ID);
+ 		fconf_populate("FW_CONFIG", STM32MP_FW_CONFIG_BASE);
++#if STM32MP_M33_FW
++		map_zephyr_ns_ddr();
++#endif
+ 
+ 		wakeup_standby = stm32mp_is_wakeup_from_standby();
+ 
+@@ -828,7 +867,7 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ 		break;
+ 
+ #if STM32MP_M33_FW
+-	case SCP_BL2_IMAGE_ID:
++	case STM32MP_M33_FW_ID:
+ 		/* M33 fetches from DDR: push the image out of the A35 caches first */
+ 		flush_dcache_range(bl_mem_params->image_info.image_base,
+ 				   bl_mem_params->image_info.image_size);
+diff --git a/plat/st/stm32mp2/include/plat_tbbr_img_def.h b/plat/st/stm32mp2/include/plat_tbbr_img_def.h
+index f290759..799e84f 100644
+--- a/plat/st/stm32mp2/include/plat_tbbr_img_def.h
++++ b/plat/st/stm32mp2/include/plat_tbbr_img_def.h
+@@ -51,4 +51,11 @@
+ 
+ #endif
+ 
++#if STM32MP_M33_FW
++/* Own ID: SCP_BL2_IMAGE_ID (2) is reused as HW_CONFIG_ID on this platform */
++#define STM32MP_M33_FW_ID		U(27)
++#undef MAX_NUMBER_IDS
++#define MAX_NUMBER_IDS			U(28)
++#endif
++
+ #endif /* PLAT_TBBR_IMG_DEF_H */
+diff --git a/plat/st/stm32mp2/plat_bl2_mem_params_desc.c b/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
+index 189b624..c492c9f 100644
+--- a/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
++++ b/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
+@@ -62,7 +62,7 @@ static bl_mem_params_node_t bl2_mem_params_descs[] = {
+ #if STM32MP_M33_FW
+ 	/* Cortex-M33 firmware, started by BL2 once loaded */
+ 	{
+-		.image_id = SCP_BL2_IMAGE_ID,
++		.image_id = STM32MP_M33_FW_ID,
+ 		SET_STATIC_PARAM_HEAD(ep_info, PARAM_IMAGE_BINARY,
+ 				      VERSION_2, entry_point_info_t,
+ 				      NON_SECURE | NON_EXECUTABLE),
+diff --git a/plat/st/stm32mp2/stm32mp2_def.h b/plat/st/stm32mp2/stm32mp2_def.h
+index bb41857..e080361 100644
+--- a/plat/st/stm32mp2/stm32mp2_def.h
++++ b/plat/st/stm32mp2/stm32mp2_def.h
+@@ -285,9 +285,9 @@ enum ddr_type {
+ #if defined(IMAGE_BL31) && STM32MP_M33_TDCID
+ #define MAX_MMAP_REGIONS			8
+ #elif STM32MP_USB_PROGRAMMER || defined(IMAGE_BL31)
+-#define MAX_MMAP_REGIONS			7 + RSE_SHMEM_REGION
++#define MAX_MMAP_REGIONS			7 + RSE_SHMEM_REGION + 3 * STM32MP_M33_FW
+ #else
+-#define MAX_MMAP_REGIONS			6 + SCMI_SHMEM_REGION
++#define MAX_MMAP_REGIONS			6 + SCMI_SHMEM_REGION + 3 * STM32MP_M33_FW
+ #endif
+ 
+ /* DTB initialization value */
+@@ -316,6 +316,13 @@ enum ddr_type {
+ /* Cortex-M33 image, matches Zephyr's ddr_code region on the M33 side */
+ #define STM32MP_M33_FW_BASE			(STM32MP_DDR_BASE + U(0x00100000))
+ #define STM32MP_M33_FW_MAX_SIZE			U(0x00800000)
++
++/*
++ * Normal-world DDR windows for Zephyr (M33 at DDR base, A35 at BL33 base), must
++ * match the RISAF regions in the board fw-config. 2MB aligned: block mappings.
++ */
++#define STM32MP_M33_NS_SIZE			U(0x01400000)
++#define STM32MP_A35_NS_SIZE			U(0x02000000)
+ #if ARM_LINUX_KERNEL_AS_BL33
+ #define STM32MP_BL33_MAX_SIZE			U(0x8000000)
+ #else
+-- 
+2.43.0
+

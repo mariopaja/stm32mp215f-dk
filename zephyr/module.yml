@@ -1,0 +1,2 @@
+name: mp215-zephyr
+west-commands: scripts/west-commands.yml

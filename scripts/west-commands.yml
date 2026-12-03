@@ -1,0 +1,12 @@
+west-commands:
+  - file: scripts/mp215.py
+    commands:
+      - name: mp215-flash
+        class: Mp215Flash
+        help: write the STM32MP215F-DK microSD card over USB-C
+      - name: mp215-run
+        class: Mp215Run
+        help: RAM-boot the STM32MP215F-DK over USB-C
+      - name: mp215-sdimg
+        class: Mp215Sdimg
+        help: build a STM32MP215F-DK microSD image file

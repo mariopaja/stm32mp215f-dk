@@ -1,0 +1,180 @@
+From 1a332a56b0610bc75340ec84b21fe499d71739f8 Mon Sep 17 00:00:00 2001
+From: Mario Paja <mariopaja@hotmail.com>
+Date: Thu, 3 Dec 2026 15:16:37 +0100
+Subject: [PATCH 1/2] plat: st: stm32mp2: load and start Cortex-M33 image from
+ BL2
+
+Add STM32MP_M33_FW (default 0). When set, BL2 loads the FIP scp-fw
+image to DDR at 0x80100000, boots the M33 with TrustZone disabled and
+its vector table at the image start, then releases CPU2 hold-boot.
+
+Signed-off-by: Mario Paja <mariopaja@hotmail.com>
+---
+ fdts/stm32mp21-bl2.dtsi                     |  3 +++
+ plat/st/common/stm32mp_fconf_io.c           | 10 ++++++++++
+ plat/st/stm32mp2/bl2_plat_setup.c           | 19 +++++++++++++++++++
+ plat/st/stm32mp2/plat_bl2_mem_params_desc.c | 18 ++++++++++++++++++
+ plat/st/stm32mp2/platform.mk                |  4 ++++
+ plat/st/stm32mp2/stm32mp2_def.h             |  8 ++++++++
+ 6 files changed, 62 insertions(+)
+
+diff --git a/fdts/stm32mp21-bl2.dtsi b/fdts/stm32mp21-bl2.dtsi
+index 6b22fca..2658a8e 100644
+--- a/fdts/stm32mp21-bl2.dtsi
++++ b/fdts/stm32mp21-bl2.dtsi
+@@ -40,6 +40,9 @@
+ 			bl32_extra1_uuid = "0b70c29b-2a5a-7840-9f65-0a5682738288";
+ 			bl32_extra2_uuid = "8ea87bb1-cfa2-3f4d-85fd-e7bba50220d9";
+ 			bl33_uuid = "d6d0eea7-fcea-d54b-9782-9934f234b6e4";
++#if STM32MP_M33_FW
++			scp_bl2_uuid = "9766fd3d-89be-e849-ae5d-78a140608213";
++#endif
+ 			hw_cfg_uuid = "08b8f1d9-c9cf-9349-a962-6fbc6b7265cc";
+ 			soc_fw_cfg_uuid = "9979814b-0376-fb46-8c8e-8d267f7859e0";
+ 			tos_fw_cfg_uuid = "26257c1a-dbc6-7f47-8d96-c4c4b0248021";
+diff --git a/plat/st/common/stm32mp_fconf_io.c b/plat/st/common/stm32mp_fconf_io.c
+index 0f6dd11..f11aab7 100644
+--- a/plat/st/common/stm32mp_fconf_io.c
++++ b/plat/st/common/stm32mp_fconf_io.c
+@@ -98,7 +98,14 @@ struct plat_io_policy policies[MAX_NUMBER_IDS] = {
+ #define DDR_FW_UUID_NUMBER	U(0)
+ #endif
+ 
++#if STM32MP_M33_FW
++#define M33_FW_UUID_NUMBER	U(1)
++#else
++#define M33_FW_UUID_NUMBER	U(0)
++#endif
++
+ #define FCONF_ST_IO_UUID_NUMBER	(DEFAULT_UUID_NUMBER + \
++				 M33_FW_UUID_NUMBER + \
+ 				 BL31_UUID_NUMBER + \
+ 				 TBBR_UUID_NUMBER + \
+ 				 DDR_FW_UUID_NUMBER)
+@@ -125,6 +132,9 @@ static const struct policies_load_info load_info[FCONF_ST_IO_UUID_NUMBER] = {
+ 	{BL32_EXTRA1_IMAGE_ID, "bl32_extra1_uuid"},
+ 	{BL32_EXTRA2_IMAGE_ID, "bl32_extra2_uuid"},
+ 	{BL33_IMAGE_ID, "bl33_uuid"},
++#if STM32MP_M33_FW
++	{SCP_BL2_IMAGE_ID, "scp_bl2_uuid"},
++#endif
+ 	{HW_CONFIG_ID, "hw_cfg_uuid"},
+ 	{TOS_FW_CONFIG_ID, "tos_fw_cfg_uuid"},
+ #if TRUSTED_BOARD_BOOT
+diff --git a/plat/st/stm32mp2/bl2_plat_setup.c b/plat/st/stm32mp2/bl2_plat_setup.c
+index 55f2eee..1dbf7f8 100644
+--- a/plat/st/stm32mp2/bl2_plat_setup.c
++++ b/plat/st/stm32mp2/bl2_plat_setup.c
+@@ -827,6 +827,25 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ 
+ 		break;
+ 
++#if STM32MP_M33_FW
++	case SCP_BL2_IMAGE_ID:
++		/* M33 fetches from DDR: push the image out of the A35 caches first */
++		flush_dcache_range(bl_mem_params->image_info.image_base,
++				   bl_mem_params->image_info.image_size);
++		/* Boot without TrustZone, vector table at the start of the image */
++		mmio_write_32(CA35SYSCFG_BASE + CA35SYSCFG_M33_TZEN_CR, 0U);
++		mmio_write_32(CA35SYSCFG_BASE + CA35SYSCFG_M33_INITSVTOR_CR,
++			      bl_mem_params->image_info.image_base);
++		mmio_write_32(CA35SYSCFG_BASE + CA35SYSCFG_M33_INITNSVTOR_CR,
++			      bl_mem_params->image_info.image_base);
++		dsbsy();
++		/* M33 sits in hold-boot after cold reset: release it */
++		mmio_setbits_32(stm32mp_rcc_base() + RCC_CPUBOOTCR, RCC_CPUBOOTCR_BOOT_CPU2);
++		NOTICE("BL2: Cortex-M33 started at 0x%lx\n",
++		     bl_mem_params->image_info.image_base);
++		break;
++#endif
++
+ #if !STM32MP_SEC_APP_FW
+ 	case BL32_IMAGE_ID:
+ 		if ((bl_mem_params->image_info.image_base != 0UL) &&
+diff --git a/plat/st/stm32mp2/plat_bl2_mem_params_desc.c b/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
+index 466a274..189b624 100644
+--- a/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
++++ b/plat/st/stm32mp2/plat_bl2_mem_params_desc.c
+@@ -59,6 +59,24 @@ static bl_mem_params_node_t bl2_mem_params_descs[] = {
+ 		.next_handoff_image_id = INVALID_IMAGE_ID,
+ 	},
+ 
++#if STM32MP_M33_FW
++	/* Cortex-M33 firmware, started by BL2 once loaded */
++	{
++		.image_id = SCP_BL2_IMAGE_ID,
++		SET_STATIC_PARAM_HEAD(ep_info, PARAM_IMAGE_BINARY,
++				      VERSION_2, entry_point_info_t,
++				      NON_SECURE | NON_EXECUTABLE),
++		SET_STATIC_PARAM_HEAD(image_info, PARAM_IMAGE_BINARY,
++				      VERSION_2, image_info_t,
++				      0),
++
++		.image_info.image_base = STM32MP_M33_FW_BASE,
++		.image_info.image_max_size = STM32MP_M33_FW_MAX_SIZE,
++
++		.next_handoff_image_id = INVALID_IMAGE_ID,
++	},
++#endif
++
+ 	/* Fill BL31 related information */
+ 	{
+ 		.image_id = BL31_IMAGE_ID,
+diff --git a/plat/st/stm32mp2/platform.mk b/plat/st/stm32mp2/platform.mk
+index 73adad4..7a70c22 100644
+--- a/plat/st/stm32mp2/platform.mk
++++ b/plat/st/stm32mp2/platform.mk
+@@ -45,6 +45,8 @@ endif
+ 
+ # Application firmware running at S-EL1
+ STM32MP_SEC_APP_FW		?=	0
++# Load a Cortex-M33 image (FIP scp-fw slot) and start it from BL2
++STM32MP_M33_FW			?=	0
+ ifeq ($(STM32MP_SEC_APP_FW),1)
+ PSCI_CALLS_FROM_SECURE		:=	1
+ NEED_BL32			:=	yes
+@@ -282,6 +284,7 @@ $(eval $(call assert_booleans,\
+ 		STM32MP_SIP_CA33SS_CLK \
+ 		STM32MP_BL33_EL1 \
+ 		STM32MP_SEC_APP_FW \
++		STM32MP_M33_FW \
+ )))
+ 
+ $(eval $(call assert_numerics,\
+@@ -332,6 +335,7 @@ $(eval $(call add_defines,\
+ 		STM32MP2X \
+ 		STM32MP_BL33_EL1 \
+ 		STM32MP_SEC_APP_FW \
++		STM32MP_M33_FW \
+ )))
+ 
+ # STM32MP2x is based on Cortex-A35, which is Armv8.0, and does not support BTI
+diff --git a/plat/st/stm32mp2/stm32mp2_def.h b/plat/st/stm32mp2/stm32mp2_def.h
+index f2c9a5b..bb41857 100644
+--- a/plat/st/stm32mp2/stm32mp2_def.h
++++ b/plat/st/stm32mp2/stm32mp2_def.h
+@@ -312,6 +312,10 @@ enum ddr_type {
+ #define STM32MP_FW_CONFIG_BASE			STM32MP_SYSRAM_BASE
+ 
+ #define STM32MP_BL33_BASE			(STM32MP_DDR_BASE + U(0x04000000))
++
++/* Cortex-M33 image, matches Zephyr's ddr_code region on the M33 side */
++#define STM32MP_M33_FW_BASE			(STM32MP_DDR_BASE + U(0x00100000))
++#define STM32MP_M33_FW_MAX_SIZE			U(0x00800000)
+ #if ARM_LINUX_KERNEL_AS_BL33
+ #define STM32MP_BL33_MAX_SIZE			U(0x8000000)
+ #else
+@@ -769,6 +773,10 @@ enum ddr_type {
+  * STM32MP CA35SSC
+  ******************************************************************************/
+ #define A35SSC_BASE				U(0x48800000)
++#define CA35SYSCFG_BASE				U(0x48802000)
++#define CA35SYSCFG_M33_TZEN_CR			U(0xA0)
++#define CA35SYSCFG_M33_INITSVTOR_CR		U(0xA4)
++#define CA35SYSCFG_M33_INITNSVTOR_CR		U(0xA8)
+ 
+ /*******************************************************************************
+  * REGULATORS
+-- 
+2.43.0
+

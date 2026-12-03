@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+#
+# Workspace for Zephyr on STM32MP215F-DK (Cortex-A35 + Cortex-M33):
+#   west init -m <this repo> mp215-ws && cd mp215-ws && west update
+
+manifest:
+  remotes:
+    - name: mariopaja
+      url-base: https://github.com/mariopaja
+  projects:
+    - name: zephyr
+      remote: mariopaja
+      repo-path: private-zephyr
+      # Zephyr main + STM32MP215 Cortex-A35 support
+      revision: stm32mp215f-dk/a35
+      import:
+        name-allowlist:
+          - cmsis_6
+          - hal_stm32
+  self:
+    path: mp215-zephyr

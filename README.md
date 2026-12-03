@@ -135,9 +135,8 @@ west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/eth_
 west mp215-run
 ```
 
-The M33 prints its DHCP address on its console (VCPM33) and answers ping.
-Open: the A35 itself gets no address yet (DHCP on Zephyr's bridge interface fails to send its
-broadcasts); forwarding for the M33 works.
+Both cores get their own DHCP address (the A35 on the bridge interface) and answer ping.
+The A35 DHCP needs a Zephyr bridge fix (IPv4 broadcast without ARP), on the Zephyr branch.
 
 ## Memory map (DDR)
 
@@ -180,7 +179,6 @@ mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src
 ## Limitations
 
 - IWDG is not running; a product should have Zephyr feed it instead.
-- The A35 has no IP address of its own while bridging (Zephyr bridge interface + DHCP).
 - The Cube ADC and UART-DMA LL helpers truncate pointers on AArch64; fix before using those on the A35.
 
 ## License

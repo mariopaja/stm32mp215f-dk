@@ -5,7 +5,7 @@
  *
  * Cortex-A35: bridge the RJ45 port (ETH1) with the shared-memory link to the
  * Cortex-M33, so the M33 appears on the LAN with its own MAC and IP address.
- * DHCP for the A35 itself runs on the bridge interface (see shortcut below).
+ * The A35 itself gets an address by DHCP on the bridge interface.
  */
 
 #include <zephyr/kernel.h>
@@ -44,7 +44,7 @@ static void addr_added(struct net_mgmt_event_callback *cb, uint64_t event, struc
 		struct net_if_addr *a = &iface->config.ip.ipv4->unicast[i].ipv4;
 
 		if (a->is_used && a->addr_type == NET_ADDR_DHCP) {
-			printk("[a35] address %s\n",
+			printk("[a35] bridge address %s\n",
 			       net_addr_ntop(NET_AF_INET, &a->address.in_addr, buf, sizeof(buf)));
 		}
 	}
@@ -69,10 +69,6 @@ int main(void)
 
 	net_mgmt_init_event_callback(&mgmt_cb, addr_added, NET_EVENT_IPV4_ADDR_ADD);
 	net_mgmt_add_event_callback(&mgmt_cb);
-	/* shortcut: Zephyr's bridge does not send the bridge interface's own IP
-	 * broadcasts yet (DHCP fails), so the A35 stays without an address for now;
-	 * forwarding for the M33 is not affected
-	 */
 	net_dhcpv4_start(bridge);
 	return 0;
 }

@@ -24,10 +24,10 @@ the USB device re-enumerates during loading, faster than `usbipd` can re-attach 
 
 ## Build
 
-One sysbuild build produces both images (the app runs on the A35, `sysbuild.cmake` adds the M33 part):
+One sysbuild build produces both images (`apps/hello/a35` and `apps/hello/m33`; the top level only holds the sysbuild glue):
 
 ```bash
-west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/dual_hello
+west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/hello
 ```
 
 Or build the two cores separately and pass the build directories (or `zephyr.bin` files):
@@ -71,7 +71,7 @@ Consoles: A35 and TF-A on USART2 = ST-LINK virtual COM port; M33 on UART4 (PH7/P
 | Path | Content |
 |---|---|
 | `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
-| `apps/dual_hello` | example sysbuild app for both cores |
+| `apps/hello` | example: `a35/` and `m33/` apps, built together by sysbuild or each on its own |
 | `scripts/` | the `west mp215-*` commands |
 | `firmware/prebuilt` | boot firmware used by the commands (`SHA256SUMS`) |
 | `firmware/build_firmware.sh` | rebuilds `prebuilt/` from pinned ST sources + patches |

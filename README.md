@@ -30,8 +30,11 @@ image) is overwritten by the first flash.
 
 1. **Card**: put a microSD card (any size, 64 MB used) into the board's slot. A blank card is fine.
 2. **Cables**:
-   - the ST-LINK USB port: power + console (virtual COM port, 115200 8N1)
-   - the USB-C port: USB download for CubeProgrammer (DFU)
+   - USB-C **CN10**: power (5 V, 1.5 A minimum, 3 A recommended) and USB download for
+     CubeProgrammer (DFU)
+   - ST-LINK-V3MINIE (connector **CN5**), USB to the PC: console as a virtual COM port
+     (115200 8N1). Per the user manual (UM3571), the TF-A/A35 console (USART2) is on the
+     **VCPA35** connector (CN2) and the M33 console (UART4) on **VCPM33** (CN1)
 3. **Switches**: all four boot switches to 0 (USB boot), then press reset.
 4. **Check the connection**: `STM32_Programmer_CLI -l usb` lists a device `STM32MP21xx` in DFU mode.
 5. **Build and flash** (see below): `west mp215-flash`. It ends with `Flashing service completed successfully`.
@@ -74,7 +77,7 @@ west mp215-flash --a35 build_a35 --m33 build_m33
 
 ## Flash and run
 
-Boot switches (SW1 = BOOT0/BOOT1, SW2 = BOOT2/BOOT3):
+Boot switches (SW2 = BOOT0/BOOT1, SW1 = BOOT2/BOOT3):
 
 | BOOT0 | BOOT1 | BOOT2 | BOOT3 | Mode |
 |---|---|---|---|---|
@@ -90,7 +93,21 @@ Boot switches (SW1 = BOOT0/BOOT1, SW2 = BOOT2/BOOT3):
 `mp215-flash` loads a flasher (TF-A + OP-TEE + U-Boot `stm32prog`) into RAM, which writes
 the card. The card itself holds only TF-A and the FIP with both Zephyr images.
 
-Consoles: A35 and TF-A on USART2 = ST-LINK virtual COM port; M33 on UART4 (PH7/PH8) by default.
+Consoles: TF-A and A35 on USART2 (VCPA35, CN2); M33 on UART4 (VCPM33, CN1).
+
+## Ethernet (Cortex-A35)
+
+ETH1 (RJ45, 100 Mbit/s RMII, LAN8742A PHY) works with Zephyr's networking stack on the A35:
+
+```bash
+west build -b stm32mp215f_dk/stm32mp215fxx/a35 zephyr/samples/net/dhcpv4_client -d build_eth
+west build -b stm32mp215f_dk/stm32mp215fxx/m33 zephyr/samples/hello_world -d build_m33
+west mp215-run --a35 build_eth --m33 build_m33
+```
+
+The board gets an address by DHCP and answers ping. Without OP-TEE, the patched TF-A does the
+setup Ethernet needs: PHY 3.3 V rail on, PLL6 and the 50 MHz RMII clock, GPIOs and DMA bus
+masters handed to the normal world.
 
 ## Memory map (DDR)
 
@@ -130,7 +147,7 @@ mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src
 ## Limitations
 
 - IWDG is not running; a product should have Zephyr feed it instead.
-- No inter-core communication set up yet (IPCC/OpenAMP).
+- No inter-core communication set up yet (IPCC/OpenAMP), so the M33 has no network access.
 - The Cube ADC and UART-DMA LL helpers truncate pointers on AArch64; fix before using those on the A35.
 
 ## License

@@ -1,0 +1,179 @@
+From d9dbbe7e87e720ecdc27b0c0181b2e5187086040 Mon Sep 17 00:00:00 2001
+From: Mario Paja <mariopaja@hotmail.com>
+Date: Thu, 3 Dec 2026 19:26:54 +0100
+Subject: [PATCH] plat: st: stm32mp2: hand peripherals to Zephyr without OP-TEE
+
+With STM32MP_M33_FW=1 nothing runs OP-TEE, which normally prepares the
+normal world after BL2. Do the parts needed by Zephyr in BL2:
+
+- PLL6 and flexgen 54/55: Ethernet RMII 50 MHz and PTP 125 MHz clocks
+- release GPIO banks A.. (pins are secure after reset), keeping their
+  clocks running
+- switch on the 3.3 V rail (PMIC GPO1, "v3v3"): Ethernet PHY etc.;
+  regulator-always-on only prevents disabling it
+- make the bus masters non-secure as OP-TEE does (USB left to BL2), and
+  let their CID0 into the Zephyr DDR windows, so peripheral DMA works
+
+Tested on STM32MP215F-DK: Zephyr Ethernet on the Cortex-A35 (DHCP, ping).
+
+Signed-off-by: Mario Paja <mariopaja@hotmail.com>
+---
+ fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi |  8 +--
+ fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi       | 17 +++++
+ plat/st/stm32mp2/bl2_plat_setup.c            | 69 ++++++++++++++++++++
+ 3 files changed, 90 insertions(+), 4 deletions(-)
+
+diff --git a/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi b/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
+index c1cb0cd..d875a78 100644
+--- a/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
++++ b/fdts/stm32mp215f-dk-ca35tdcid-fw-config.dtsi
+@@ -31,15 +31,15 @@
+ 			st,protreg = <RISAFPROT(RISAF_REG_ID(8), RIF_CID0_BF|RIF_CID1_BF, RIF_CID0_BF|RIF_CID1_BF, RIF_UNUSED, RIF_SEC, RIF_ENC_EN, RIF_BREN_EN)>;
+ 		};
+ #if STM32MP_M33_FW
+-		/* No OP-TEE to open DDR to the normal world: Zephyr on M33 (CID2) */
++		/* No OP-TEE to open DDR to the normal world: Zephyr on M33 (CID2), DMA masters (CID0) */
+ 		m33_ddr: m33-ddr@80000000 {
+ 			reg = <0x0 0x80000000 0x0 0x1400000>;
+-			st,protreg = <RISAFPROT(RISAF_REG_ID(1), RIF_CID1_BF|RIF_CID2_BF, RIF_CID1_BF|RIF_CID2_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
++			st,protreg = <RISAFPROT(RISAF_REG_ID(1), RIF_CID0_BF|RIF_CID1_BF|RIF_CID2_BF, RIF_CID0_BF|RIF_CID1_BF|RIF_CID2_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
+ 		};
+-		/* ... and on A35 (CID1) as BL33 */
++		/* ... and on A35 (CID1) as BL33, DMA masters (CID0) */
+ 		a35_ddr: a35-ddr@84000000 {
+ 			reg = <0x0 0x84000000 0x0 0x2000000>;
+-			st,protreg = <RISAFPROT(RISAF_REG_ID(2), RIF_CID1_BF, RIF_CID1_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
++			st,protreg = <RISAFPROT(RISAF_REG_ID(2), RIF_CID0_BF|RIF_CID1_BF, RIF_CID0_BF|RIF_CID1_BF, RIF_UNUSED, RIF_NSEC, RIF_ENC_DIS, RIF_BREN_EN)>;
+ 		};
+ #endif
+ 	};
+diff --git a/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi b/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
+index d558c34..6686c37 100644
+--- a/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
++++ b/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
+@@ -52,6 +52,11 @@
+ 		FLEXGEN_CFG(52, XBAR_SRC_PLL4, 0, 5)
+ 		FLEXGEN_CFG(58, XBAR_SRC_HSE_KER, 0, 1)
+ 		FLEXGEN_CFG(63, XBAR_SRC_PLL4, 0, 2)
++#if STM32MP_M33_FW
++		/* No OP-TEE: ETH1 RMII ref clock 50 MHz and PTP 125 MHz from PLL6 */
++		FLEXGEN_CFG(54, XBAR_SRC_PLL6, 0, 9)
++		FLEXGEN_CFG(55, XBAR_SRC_PLL6, 0, 3)
++#endif
+ 	>;
+ 
+ 	st,kerclk = <
+@@ -85,4 +90,16 @@
+ 			src = <MUX_CFG(MUX_MUXSEL0, MUXSEL_HSE)>;
+ 		};
+ 	};
++#if STM32MP_M33_FW
++
++	/* Same as OP-TEE's DK config: feeds the Ethernet clocks above */
++	pll6: st,pll-6 {
++		st,pll = <&pll6_cfg_500MHz>;
++
++		pll6_cfg_500MHz: pll6-cfg-500MHz {
++			cfg = <25 1 1 2>;
++			src = <MUX_CFG(MUX_MUXSEL2, MUXSEL_HSE)>;
++		};
++	};
++#endif
+ };
+diff --git a/plat/st/stm32mp2/bl2_plat_setup.c b/plat/st/stm32mp2/bl2_plat_setup.c
+index 386ec53..099c207 100644
+--- a/plat/st/stm32mp2/bl2_plat_setup.c
++++ b/plat/st/stm32mp2/bl2_plat_setup.c
+@@ -18,6 +18,9 @@
+ #include <drivers/st/rse_shm.h>
+ #include <drivers/st/stm32_hash.h>
+ #include <drivers/st/stm32_iwdg.h>
++#include <drivers/clk.h>
++#include <drivers/st/regulator.h>
++#include <drivers/st/stm32_gpio.h>
+ #include <drivers/st/stm32_rifsc.h>
+ #include <drivers/st/stm32_rng.h>
+ #include <drivers/st/stm32_uart.h>
+@@ -733,6 +736,69 @@ static void map_zephyr_ns_ddr(void)
+ }
+ #endif
+ 
++#if STM32MP_M33_FW
++/*
++ * GPIO pins are secure after reset and OP-TEE normally hands them to the normal
++ * world: release the A.. banks for Zephyr (GPIOZ stays secure).
++ */
++static void release_gpio_banks(void)
++{
++	unsigned int bank;
++
++#if STM32MP21
++	const unsigned int last = GPIO_BANK_I;
++#else
++	const unsigned int last = GPIO_BANK_K;
++#endif
++
++	for (bank = GPIO_BANK_A; bank <= last; bank++) {
++		/* Left enabled: some banks run from reset, a disable would stop them */
++		clk_enable(stm32_get_gpio_bank_clock(bank));
++		mmio_write_32(stm32_get_gpio_bank_base(bank) + GPIO_SECR_OFFSET, 0U);
++	}
++}
++
++
++/*
++ * Bus masters (DMA of SDMMC, ETH, ...) are secure after reset and OP-TEE makes
++ * them non-secure: same settings as its DK RIF config, so their DMA can reach
++ * the normal-world DDR windows. RIMU 4 (USB) is left to BL2's own USB boot.
++ */
++static void release_bus_masters(void)
++{
++	const uint32_t priv = RIFSC_RIMC_ATTRx_MPRIV;
++	const uint32_t cid_from_master = RIFSC_RIMC_ATTRx_CIDSEL;
++	const struct {
++		unsigned int id;
++		uint32_t attr;
++	} rimu[] = {
++		{ 0U, priv | cid_from_master | (RIF_CID1 << RIFSC_RIMC_ATTRx_MCID_SHIFT) },
++		{ 1U, priv }, { 2U, 0U }, { 3U, priv }, { 5U, priv }, { 6U, priv },
++		{ 7U, priv }, { 10U, priv },
++		{ 11U, priv | cid_from_master | (RIF_CID0 << RIFSC_RIMC_ATTRx_MCID_SHIFT) },
++		{ 12U, priv | cid_from_master | (RIF_CID0 << RIFSC_RIMC_ATTRx_MCID_SHIFT) },
++	};
++	unsigned int i;
++
++	for (i = 0U; i < ARRAY_SIZE(rimu); i++) {
++		mmio_write_32(RIFSC_BASE + _RIFSC_RIMC_ATTR(rimu[i].id), rimu[i].attr);
++	}
++}
++
++/*
++ * OP-TEE normally switches on the board's 3.3 V peripheral rail (PMIC GPO1,
++ * "v3v3": Ethernet PHY, ...); "regulator-always-on" alone does not enable it.
++ */
++static void enable_v3v3(void)
++{
++	struct rdev *v3v3 = regulator_get_by_name("gpo1");
++
++	if ((v3v3 == NULL) || (regulator_enable(v3v3) != 0)) {
++		WARN("BL2: could not enable v3v3\n");
++	}
++}
++#endif
++
+ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ {
+ 	int err = 0;
+@@ -781,6 +847,9 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ 		fconf_populate("FW_CONFIG", STM32MP_FW_CONFIG_BASE);
+ #if STM32MP_M33_FW
+ 		map_zephyr_ns_ddr();
++		release_gpio_banks();
++		enable_v3v3();
++		release_bus_masters();
+ #endif
+ 
+ 		wakeup_standby = stm32mp_is_wakeup_from_standby();
+-- 
+2.43.0
+

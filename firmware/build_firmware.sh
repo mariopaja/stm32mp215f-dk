@@ -33,10 +33,10 @@ mkdir -p "$WORK" "$OUT"/sd "$OUT"/usb "$OUT"/flasher
 fetch "$WORK/tf-a" $TFA_URL $TFA_REV
 fetch "$WORK/optee" $OPTEE_URL $OPTEE_REV
 fetch "$WORK/u-boot" $UBOOT_URL $UBOOT_REV
-if [ "$(git -C "$WORK/tf-a" rev-parse HEAD)" = $TFA_REV ]; then
-	git -C "$WORK/tf-a" -c user.name=build -c user.email=build@localhost \
-		am -q "$FW"/patches/tf-a/*.patch
-fi
+# Always start from the pinned commit, so every patch in patches/tf-a applies
+git -C "$WORK/tf-a" reset -q --hard $TFA_REV
+git -C "$WORK/tf-a" -c user.name=build -c user.email=build@localhost \
+	am -q "$FW"/patches/tf-a/*.patch
 
 # TF-A. LD/LTO: the Zephyr SDK gcc adds picolibc.ld when it drives the link.
 tfa() { # build dir, extra make args...

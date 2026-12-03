@@ -109,11 +109,25 @@ The board gets an address by DHCP and answers ping. Without OP-TEE, the patched 
 setup Ethernet needs: PHY 3.3 V rail on, PLL6 and the 50 MHz RMII clock, GPIOs and DMA bus
 masters handed to the normal world.
 
+## A35 ↔ M33 communication (RPMsg)
+
+`apps/rpmsg_ping`: OpenAMP RPMsg between the cores, over the IPCC1 mailbox and shared DDR
+(`0x81200000`, 64 KB, non-cacheable on the A35). The A35 is the host, the M33 the remote; they
+pass a counter back and forth up to 99.
+
+```bash
+west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/rpmsg_ping
+west mp215-run
+```
+
+The A35 console shows `Master core received a message: 1, 3, 5 ...`; the M33 side prints on
+its console (VCPM33).
+
 ## Memory map (DDR)
 
 | Range | Use | Access |
 |---|---|---|
-| `0x80000000`–`0x81400000` | M33 Zephyr (code `0x80100000`, data `0x80a00000`) | non-secure, A35 + M33 |
+| `0x80000000`–`0x81400000` | M33 Zephyr (code `0x80100000`, data `0x80a00000`), IPC shared memory `0x81200000` | non-secure, A35 + M33 + DMA |
 | `0x81fc0000`–`0x84000000` | BL31 context, (unused) OP-TEE area | secure |
 | `0x84000000`–`0x86000000` | A35 Zephyr | non-secure, A35 |
 
@@ -122,6 +136,7 @@ masters handed to the normal world.
 | Path | Content |
 |---|---|
 | `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
+| `apps/rpmsg_ping` | example: RPMsg between the A35 and the M33 |
 | `apps/hello` | example: `a35/` and `m33/` apps, built together by sysbuild or each on its own |
 | `scripts/` | the `west mp215-*` commands |
 | `firmware/prebuilt` | boot firmware used by the commands (`SHA256SUMS`) |
@@ -147,7 +162,7 @@ mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src
 ## Limitations
 
 - IWDG is not running; a product should have Zephyr feed it instead.
-- No inter-core communication set up yet (IPCC/OpenAMP), so the M33 has no network access.
+- The M33 has no network access yet: RPMsg works, a network link over it is still to be written.
 - The Cube ADC and UART-DMA LL helpers truncate pointers on AArch64; fix before using those on the A35.
 
 ## License

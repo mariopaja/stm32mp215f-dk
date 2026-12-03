@@ -1,0 +1,55 @@
+From 9fa939fcbb868085f547ef45693604182f6b1bf4 Mon Sep 17 00:00:00 2001
+From: Mario Paja <mariopaja@hotmail.com>
+Date: Thu, 3 Dec 2026 19:38:52 +0100
+Subject: [PATCH] plat: st: stm32mp2: release IPCC1 to the normal world
+
+With STM32MP_M33_FW=1, open both IPCC1 processor sides to the normal
+world (non-secure, unprivileged, no CID filtering) in BL2, before the
+M33 starts: OP-TEE normally hands them to the A35 and the M33.
+
+Tested on STM32MP215F-DK: RPMsg between Zephyr on the A35 and the M33.
+
+Signed-off-by: Mario Paja <mariopaja@hotmail.com>
+---
+ plat/st/stm32mp2/bl2_plat_setup.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/plat/st/stm32mp2/bl2_plat_setup.c b/plat/st/stm32mp2/bl2_plat_setup.c
+index 099c207..83947b4 100644
+--- a/plat/st/stm32mp2/bl2_plat_setup.c
++++ b/plat/st/stm32mp2/bl2_plat_setup.c
+@@ -785,6 +785,23 @@ static void release_bus_masters(void)
+ 	}
+ }
+ 
++/*
++ * IPCC1 (A35 <-> M33 mailbox): its channels are secure after reset and OP-TEE
++ * gives the CPU1 side to the A35 and the CPU2 side to the M33. Open both sides
++ * to the normal world, without CID filtering.
++ */
++static void release_ipcc(void)
++{
++	const uintptr_t ipcc = IPCC1_BASE;
++	const uint32_t regs[] = { 0x80U, 0x84U, 0x88U, 0x90U, 0x94U, 0x98U };
++	unsigned int i;
++
++	mmio_setbits_32(stm32mp_rcc_base() + 0x570U, BIT_32(1)); /* RCC_IPCC1CFGR.IPCC1EN */
++	for (i = 0U; i < ARRAY_SIZE(regs); i++) {
++		mmio_write_32(ipcc + regs[i], 0U); /* CxSECCFGR, CxPRIVCFGR, CxCIDCFGR */
++	}
++}
++
+ /*
+  * OP-TEE normally switches on the board's 3.3 V peripheral rail (PMIC GPO1,
+  * "v3v3": Ethernet PHY, ...); "regulator-always-on" alone does not enable it.
+@@ -850,6 +867,7 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
+ 		release_gpio_banks();
+ 		enable_v3v3();
+ 		release_bus_masters();
++		release_ipcc();
+ #endif
+ 
+ 		wakeup_standby = stm32mp_is_wakeup_from_standby();
+-- 
+2.43.0
+

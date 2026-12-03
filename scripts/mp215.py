@@ -46,8 +46,8 @@ class Mp215Command(WestCommand):
     def do_add_parser(self, parser_adder):
         parser = parser_adder.add_parser(self.name, help=self.help, description=self.description)
         parser.add_argument("-d", "--build-dir", default="build", help="build directory (default: build)")
-        parser.add_argument("--a35", help="Cortex-A35 zephyr.bin (default: from build dir)")
-        parser.add_argument("--m33", help="Cortex-M33 zephyr.bin (default: from build dir)")
+        parser.add_argument("--a35", help="Cortex-A35 zephyr.bin or build dir (default: from -d)")
+        parser.add_argument("--m33", help="Cortex-M33 zephyr.bin or build dir (default: from -d)")
         self.add_args(parser)
         return parser
 
@@ -73,7 +73,8 @@ class Mp215Command(WestCommand):
                 found[m.group(1)] = d / "zephyr" / "zephyr.bin"
         for core in ("a35", "m33"):
             if getattr(args, core):
-                found[core] = Path(getattr(args, core))
+                path = Path(getattr(args, core))
+                found[core] = path / "zephyr" / "zephyr.bin" if path.is_dir() else path
             if core not in found or not found[core].exists():
                 self.die(f"no {core.upper()} image: build both cores (sysbuild) or pass --{core}")
         self.inf(f"A35: {found['a35']}\nM33: {found['m33']}")

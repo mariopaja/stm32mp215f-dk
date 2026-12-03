@@ -30,7 +30,13 @@ One sysbuild build produces both images (the app runs on the A35, `sysbuild.cmak
 west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/dual_hello
 ```
 
-Separate builds work too: pass `--a35 <zephyr.bin> --m33 <zephyr.bin>` to the commands below.
+Or build the two cores separately and pass the build directories (or `zephyr.bin` files):
+
+```bash
+west build -b stm32mp215f_dk/stm32mp215fxx/a35 <a35 app> -d build_a35
+west build -b stm32mp215f_dk/stm32mp215fxx/m33 <m33 app> -d build_m33
+west mp215-flash --a35 build_a35 --m33 build_m33
+```
 
 ## Flash and run
 

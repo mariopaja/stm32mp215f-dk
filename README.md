@@ -166,7 +166,7 @@ Only needed to change the boot firmware. Sources (all from github.com/STMicroele
 
 | Component | Branch | Commit | License |
 |---|---|---|---|
-| arm-trusted-firmware | v2.14-stm32mp | `2b8feb9eee64` + `firmware/patches/tf-a` | BSD-3-Clause |
+| arm-trusted-firmware | v2.14-stm32mp | `2b8feb9eee64` + `firmware/patches/tf-a` (same commits as branch [`zephyr-m33-load-v2.14`](https://github.com/mariopaja/arm-trusted-firmware/tree/zephyr-m33-load-v2.14)) | BSD-3-Clause |
 | optee_os (flasher only) | 4.8.0-stm32mp | `e7f999a40ee2` | BSD-2-Clause |
 | u-boot (flasher only) | v2026.04-stm32mp | `89a83818f9c0`, unmodified | GPL-2.0+ |
 | DDR PHY firmware | from TF-A tree | | ST license |

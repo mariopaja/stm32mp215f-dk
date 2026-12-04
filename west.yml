@@ -21,3 +21,4 @@ manifest:
           - open-amp
   self:
     path: mp215-zephyr
+    west-commands: scripts/west-commands.yml

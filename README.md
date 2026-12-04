@@ -150,6 +150,7 @@ The A35 DHCP needs a Zephyr bridge fix (IPv4 broadcast without ARP), on the Zeph
 
 | Path | Content |
 |---|---|
+| `AGENTS.md` / `CLAUDE.md` | guide for contributors and AI coding agents |
 | `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
 | `apps/eth_bridge` | example: LAN access for the M33 through the A35 |
 | `drivers/ethernet` | `zephyr,shm-ethernet`: Ethernet between cores over shared memory |

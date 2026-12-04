@@ -11,7 +11,7 @@ manifest:
   projects:
     - name: zephyr
       remote: mariopaja
-      repo-path: private-zephyr
+      repo-path: zephyr
       # Zephyr main + STM32MP215 Cortex-A35 support
       revision: stm32mp215f-dk/a35
       import:

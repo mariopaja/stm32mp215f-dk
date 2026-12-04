@@ -14,7 +14,7 @@ world (normally OP-TEE's job), and leaves the IWDG watchdog stopped.
 ## Setup
 
 ```bash
-west init -m https://github.com/morping/stm32mp215f-dk mp215-ws
+west init -m https://github.com/mariopaja/stm32mp215f-dk mp215-ws
 cd mp215-ws && west update
 west zephyr-export && pip install -r zephyr/scripts/requirements.txt
 ```

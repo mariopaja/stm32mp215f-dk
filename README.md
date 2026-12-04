@@ -7,9 +7,8 @@ Boot ROM → TF-A BL2 (DDR, clocks) ─┬─ starts Cortex-M33 → Zephyr (DDR 
                                    └─ BL31 → Cortex-A35 → Zephyr, AArch64 (DDR 0x84000000)
 ```
 
-TF-A is ST's v2.14-stm32mp with two patches (`firmware/patches/tf-a`): BL2 loads the M33
-image from the FIP `scp-fw` slot and starts it, opens the Zephyr DDR windows to the normal
-world (normally OP-TEE's job), and leaves the IWDG watchdog stopped.
+TF-A is ST's v2.14-stm32mp with four patches (see [Boot firmware](#rebuilding-the-firmware)).
+It comes prebuilt in `firmware/prebuilt/`, so only the Zephyr apps need building.
 
 ## Setup
 
@@ -163,7 +162,22 @@ The A35 DHCP needs a Zephyr bridge fix (IPv4 broadcast without ARP), on the Zeph
 
 ## Rebuilding the firmware
 
-Only needed to change the boot firmware. Sources (all from github.com/STMicroelectronics):
+`firmware/prebuilt/` holds everything the commands load besides Zephyr: TF-A for SD and USB
+boot, the DDR firmware, and the USB flasher (TF-A + OP-TEE + U-Boot `stm32prog`). Rebuild it
+only to change the boot firmware.
+
+The TF-A patches (`firmware/patches/tf-a`, also as branch
+[`zephyr-m33-load-v2.14`](https://github.com/mariopaja/arm-trusted-firmware/tree/zephyr-m33-load-v2.14)),
+all active with the build flag `STM32MP_M33_FW=1`:
+
+| Patch | What BL2 does |
+|---|---|
+| 0001 | loads the M33 Zephyr image from the FIP `scp-fw` slot to DDR and starts the M33 |
+| 0002 | own image ID for it; opens the Zephyr DDR windows to the normal world (RISAF + non-secure mapping while loading); leaves the IWDG watchdog stopped |
+| 0003 | the rest OP-TEE normally does: PLL6/Ethernet clocks, GPIO banks and DMA bus masters to the normal world, 3.3 V rail (PMIC GPO1) on |
+| 0004 | IPCC1 mailbox to the normal world |
+
+Sources (all from github.com/STMicroelectronics):
 
 | Component | Branch | Commit | License |
 |---|---|---|---|
@@ -174,8 +188,19 @@ Only needed to change the boot firmware. Sources (all from github.com/STMicroele
 
 ```bash
 sudo apt install bison flex libssl-dev   # U-Boot host tools
-mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src
+mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src, output to prebuilt/
 ```
+
+To build TF-A by hand (e.g. while changing it), from the fork branch above; this is the SD-card
+variant, the script shows the USB and flasher variants:
+
+```bash
+make CROSS_COMPILE=<aarch64 bare-metal prefix> PLAT=stm32mp2 STM32MP_LPDDR4_TYPE=1 \
+     DTB_FILE_NAME=stm32mp215f-dk.dtb SPD=none STM32MP_SDMMC=1 STM32MP_M33_FW=1 all
+```
+
+With the Zephyr SDK compiler also pass `LD=<prefix>ld.bfd ENABLE_LTO=0` (its GCC adds a default
+linker script). Copy the results into `firmware/prebuilt/sd/` as `build_firmware.sh` does.
 
 ## Limitations
 

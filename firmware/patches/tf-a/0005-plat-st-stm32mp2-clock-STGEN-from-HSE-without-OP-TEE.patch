@@ -1,0 +1,58 @@
+From feb395f95d21e23ca20c81bff4dbc6cab2d94f6d Mon Sep 17 00:00:00 2001
+From: Mario Paja <mariopaja@hotmail.com>
+Date: Wed, 9 Dec 2026 13:25:20 +0100
+Subject: [PATCH] plat: st: stm32mp2: clock STGEN from HSE without OP-TEE
+
+With STM32MP_M33_FW=1 nothing runs OP-TEE, which normally moves STGEN
+(flexgen 33) to the HSE crystal. BL2 skips that channel, so STGEN stays
+on HSI, the RC oscillator the boot ROM left it on, and CNTFRQ_EL0 says
+64 MHz while the counter runs at the HSI's actual rate.
+
+Configure flexgen 33 from HSE_KER (40 MHz) in BL2, as OP-TEE does, and
+rescale STGEN and CNTFRQ_EL0 to the new rate.
+
+Tested on STM32MP215F-DK: the A35 generic timer ran 0.93% fast against
+the M33 (HSE based) before, now both agree within 1 ppm over 100 s.
+
+Signed-off-by: Mario Paja <mariopaja@hotmail.com>
+---
+ drivers/st/clk/clk-stm32mp2.c          | 9 +++++++++
+ fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi | 2 ++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/drivers/st/clk/clk-stm32mp2.c b/drivers/st/clk/clk-stm32mp2.c
+index 39fd9dc..5aeac65 100644
+--- a/drivers/st/clk/clk-stm32mp2.c
++++ b/drivers/st/clk/clk-stm32mp2.c
+@@ -2320,6 +2320,15 @@ static int stm32mp2_clk_flexgen_configure(struct stm32_clk_priv *priv)
+ 
+ 		switch (channel) {
+ 		case 33U: /* STGEN */
++#if STM32MP_M33_FW
++			/*
++			 * No OP-TEE to move the generic timer off HSI, the RC
++			 * oscillator the boot ROM left it on: switch it here and
++			 * rescale STGEN and CNTFRQ to the new rate.
++			 */
++			flexclkgen_config_channel(channel, clk_src, pdiv, fdiv);
++			stm32mp_stgen_config(clk_get_rate(CK_KER_STGEN));
++#endif
+ 			break;
+ 
+ 		default:
+diff --git a/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi b/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
+index 6686c37..04da750 100644
+--- a/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
++++ b/fdts/stm32mp215f-dk-ca35tdcid-rcc.dtsi
+@@ -56,6 +56,8 @@
+ 		/* No OP-TEE: ETH1 RMII ref clock 50 MHz and PTP 125 MHz from PLL6 */
+ 		FLEXGEN_CFG(54, XBAR_SRC_PLL6, 0, 9)
+ 		FLEXGEN_CFG(55, XBAR_SRC_PLL6, 0, 3)
++		/* No OP-TEE: STGEN (generic timer) from the 40 MHz HSE crystal */
++		FLEXGEN_CFG(33, XBAR_SRC_HSE_KER, 0, 0)
+ #endif
+ 	>;
+ 
+-- 
+2.43.0
+

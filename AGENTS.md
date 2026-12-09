@@ -63,6 +63,7 @@ step is missing, all silent:
 | PMIC `v3v3` (GPO1) on | Ethernet PHY unpowered, MDIO reads 0x0000 |
 | PLL6 / flexgen 54-55 | Ethernet MAC software reset times out |
 | IPCC1 C1/C2 SEC/PRIV/CID cleared | mailbox writes ignored |
+| STGEN (flexgen 33) on HSE | A35 time runs about 1% off: STGEN stays on the HSI RC oscillator |
 
 When a peripheral "does nothing" on the A35, check these firewall/security registers first,
 then compare with what OP-TEE configures in `core/arch/arm/dts/stm32mp215f-dk-ca35tdcid-*.dtsi`.

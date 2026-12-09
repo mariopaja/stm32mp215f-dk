@@ -7,7 +7,7 @@ Boot ROM → TF-A BL2 (DDR, clocks) ─┬─→ Cortex-M33 → Zephyr          
                                    └─→ BL31 → Cortex-A35 → Zephyr   DDR 0x84000000 (AArch64)
 ```
 
-TF-A (ST's v2.14-stm32mp + four patches, see [Boot firmware](#boot-firmware)) comes prebuilt in
+TF-A (ST's v2.14-stm32mp + five patches, see [Boot firmware](#boot-firmware)) comes prebuilt in
 `firmware/prebuilt/`: you only build the Zephyr apps.
 
 ## Quick start
@@ -193,7 +193,7 @@ apps/
 scripts/               the west mp215-* commands
 firmware/
   prebuilt/            boot firmware used by the commands (checked by SHA256SUMS)
-  patches/tf-a/        the four TF-A patches
+  patches/tf-a/        the five TF-A patches
   tools/               FIP packer and GPT writer (no fiptool/sgdisk needed)
   build_firmware.sh    rebuilds prebuilt/ from pinned ST sources + patches
 west.yml               pins Zephyr (with the A35 support) and the modules it needs
@@ -216,6 +216,7 @@ all active with the build flag `STM32MP_M33_FW=1`:
 | 0002 | own image ID for it; opens the Zephyr DDR windows to the normal world (RISAF + non-secure mapping while loading); leaves the IWDG watchdog stopped |
 | 0003 | the rest OP-TEE normally does: PLL6/Ethernet clocks, GPIO banks and DMA bus masters to the normal world, 3.3 V rail (PMIC GPO1) on |
 | 0004 | IPCC1 mailbox to the normal world |
+| 0005 | clocks STGEN, the A35 generic timer, from the 40 MHz HSE crystal: left on the HSI RC oscillator it ran 0.93% fast |
 
 Sources (all from github.com/STMicroelectronics):
 

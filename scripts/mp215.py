@@ -119,7 +119,9 @@ class Mp215Command(WestCommand):
         if is_wsl():
             tsv_arg = subprocess.run(["wslpath", "-w", str(tsv)], capture_output=True,
                                      text=True).stdout.strip()
-            if subprocess.run(["lsusb"], capture_output=True, text=True).stdout.count("0483:df11"):
+            # lsusb (usbutils) is not installed on every WSL distro
+            if shutil.which("lsusb") and subprocess.run(
+                    ["lsusb"], capture_output=True, text=True).stdout.count("0483:df11"):
                 self.wrn("the DFU device is attached to WSL: detach it (usbipd detach) "
                          "so the Windows CubeProgrammer can see it")
         self.inf("CubeProgrammer: boot switches must be 0000 and the board just reset")

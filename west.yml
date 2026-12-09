@@ -19,6 +19,7 @@ manifest:
           - cmsis_6
           - hal_espressif # XIAO ESP32S3 console mux (tools/console_mux)
           - hal_stm32
+          - libmetal # needed by open-amp
           - open-amp
   self:
     path: mp215-zephyr

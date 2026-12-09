@@ -181,7 +181,7 @@ It also pulls in only the modules the builds need:
 |---|---|
 | `hal_stm32` | STM32 drivers on both cores |
 | `cmsis_6` | Cortex-M33 core support |
-| `open-amp` | `apps/rpmsg_ping` |
+| `open-amp`, `libmetal` | `apps/rpmsg_ping` |
 | `hal_espressif` | `tools/console_mux` only: it runs on a XIAO ESP32S3, not on the STM32MP215F-DK. About 350 MB; without it everything else still builds |
 
 ### Memory map (DDR)

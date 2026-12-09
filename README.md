@@ -1,72 +1,92 @@
-# Zephyr on STM32MP215F-DK (Cortex-A35 + Cortex-M33)
+# Zephyr on STM32MP215F-DK
 
-Run Zephyr on both cores of the STM32MP215F-DK, without Linux, OP-TEE or U-Boot:
+Zephyr on **both cores** of the STM32MP215F-DK, with no Linux, OP-TEE or U-Boot:
 
 ```
-Boot ROM → TF-A BL2 (DDR, clocks) ─┬─ starts Cortex-M33 → Zephyr (DDR 0x80100000)
-                                   └─ BL31 → Cortex-A35 → Zephyr, AArch64 (DDR 0x84000000)
+Boot ROM → TF-A BL2 (DDR, clocks) ─┬─→ Cortex-M33 → Zephyr           DDR 0x80100000
+                                   └─→ BL31 → Cortex-A35 → Zephyr   DDR 0x84000000 (AArch64)
 ```
 
-TF-A is ST's v2.14-stm32mp with four patches (see [Boot firmware](#rebuilding-the-firmware)).
-It comes prebuilt in `firmware/prebuilt/`, so only the Zephyr apps need building.
+TF-A (ST's v2.14-stm32mp + four patches, see [Boot firmware](#boot-firmware)) comes prebuilt in
+`firmware/prebuilt/`: you only build the Zephyr apps.
 
-## Setup
+## Quick start
 
 ```bash
+# 1. workspace
 west init -m https://github.com/mariopaja/stm32mp215f-dk mp215-ws
 cd mp215-ws && west update
 west zephyr-export && pip install -r zephyr/scripts/requirements.txt
+
+# 2. build both cores (one sysbuild build)
+west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/hello
+
+# 3. boot switches 0000, press reset, then one of
+west mp215-run      # run from RAM, nothing written
+west mp215-flash    # write the microSD card, then BOOT0 = 1 and reset
 ```
 
-Also needed: the Zephyr SDK and STM32CubeProgrammer (on WSL, the Windows install is used:
-the USB device re-enumerates during loading, faster than `usbipd` can re-attach it).
+First time with the board? Go through [Requirements](#requirements) and [Board setup](#board-setup) first.
 
-## First time with a board
+## Requirements
 
-The STM32MP215F-DK has no internal flash: it boots from the microSD card. Nothing on the
-board needs to be programmed beforehand, and any existing card content (e.g. an OpenSTLinux
-image) is overwritten by the first flash.
+| What | Notes |
+|---|---|
+| Zephyr SDK | with the `aarch64-zephyr-elf` (A35) and `arm-zephyr-eabi` (M33) toolchains |
+| STM32CubeProgrammer | used by `mp215-run` and `mp215-flash` |
+| microSD card | any size (64 MB used), blank is fine |
 
-1. **Card**: put a microSD card (any size, 64 MB used) into the board's slot. A blank card is fine.
-2. **Cables**:
-   - USB-C **CN10**: power (5 V, 1.5 A minimum, 3 A recommended) and USB download for
-     CubeProgrammer (DFU)
-   - ST-LINK-V3MINIE (connector **CN5**), USB to the PC: console as a virtual COM port
-     (115200 8N1). Per the user manual (UM3571), the TF-A/A35 console (USART2) is on the
-     **VCPA35** connector (CN2) and the M33 console (UART4) on **VCPM33** (CN1)
-3. **Switches**: all four boot switches to 0 (USB boot), then press reset.
-4. **Check the connection**: `STM32_Programmer_CLI -l usb` lists a device `STM32MP21xx` in DFU mode.
-5. **Build and flash** (see below): `west mp215-flash`. It ends with `Flashing service completed successfully`.
-6. **Boot from the card**: BOOT0 = 1, others 0, press reset. The console shows the TF-A banner,
-   then the A35 Zephyr output. The board now boots this way on every power-up.
+Outside WSL, the commands look for `STM32_Programmer_CLI` in this order: the `MP215_CUBEPROG`
+variable, `PATH`, the Linux default install folder. Per host:
 
-After that, every update is: switches 0000, reset, `west mp215-flash`, BOOT0 = 1, reset.
-For quick tests without touching the card use `west mp215-run` instead.
+- **Linux**: install CubeProgrammer's udev rules (its `Drivers/rules` folder) so the DFU device
+  works without root.
+- **WSL**: the **Windows** CubeProgrammer is used (default install path, or set `MP215_CUBEPROG`
+  to its `STM32_Programmer_CLI.exe`). Attach only the ST-LINK to WSL
+  (`usbipd attach --wsl --busid <id>`, admin PowerShell) and leave the DFU device
+  (`STM32 Bootloader`, `0483:df11`) on Windows: it reconnects several times while loading,
+  faster than `usbipd` can re-attach it.
+- **Windows, macOS** (untested): put `STM32_Programmer_CLI` on `PATH` or set `MP215_CUBEPROG`.
 
-### On WSL
+## Board setup
 
-USB devices reach WSL through `usbipd`:
+The board has no internal flash: it boots from the microSD card or over USB. Nothing needs to be
+programmed beforehand, and the first `mp215-flash` overwrites whatever is on the card (e.g. an
+OpenSTLinux image).
 
-- attach the **ST-LINK** to WSL for the console: `usbipd attach --wsl --busid <id>` (admin PowerShell)
-- leave the **DFU device** (`STM32 Bootloader`, `0483:df11`) on the Windows side: the commands run
-  the Windows CubeProgrammer, because the device reconnects several times during loading, faster
-  than `usbipd` can re-attach it. Install STM32CubeProgrammer on Windows (default path), or set
-  `MP215_CUBEPROG` to its `STM32_Programmer_CLI.exe`.
+**Connections**
 
-### Without USB-C download
+| Board port | To | For |
+|---|---|---|
+| USB-C **CN10** | PC | power (5 V, 1.5 A minimum, 3 A recommended) and USB download (DFU) |
+| ST-LINK-V3MINIE (**CN5**) | PC | console as a virtual COM port, 115200 8N1 |
 
-`west mp215-sdimg` writes a card image; write it with Balena Etcher or
-`dd if=build/mp215-sdcard.img of=/dev/sdX bs=1M conv=fsync` from a card reader, then boot with BOOT0 = 1.
+| Console | UART | ST-LINK connector (UM3571) |
+|---|---|---|
+| TF-A + A35 Zephyr | USART2 | **VCPA35** (CN2) |
+| M33 Zephyr | UART4 | **VCPM33** (CN1) |
+
+**Boot switches** (SW2 = BOOT0/BOOT1, SW1 = BOOT2/BOOT3)
+
+| BOOT0 | BOOT1 | BOOT2 | BOOT3 | Boots from | Used for |
+|:-:|:-:|:-:|:-:|---|---|
+| 0 | 0 | 0 | 0 | USB-C port | `mp215-run`, `mp215-flash` |
+| 1 | 0 | 0 | 0 | microSD card | normal boot after `mp215-flash` |
+
+**Check**: switches 0000, press reset, then `STM32_Programmer_CLI -l usb` lists an `STM32MP21xx`
+device in DFU mode.
 
 ## Build
 
-One sysbuild build produces both images (`apps/hello/a35` and `apps/hello/m33`; the top level only holds the sysbuild glue):
+One sysbuild build makes both images. Each app has an `a35/` and an `m33/` app; its top level
+only holds the sysbuild glue.
 
 ```bash
 west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/hello
 ```
 
-Or build the two cores separately and pass the build directories (or `zephyr.bin` files):
+<details>
+<summary>Build the two cores separately</summary>
 
 ```bash
 west build -b stm32mp215f_dk/stm32mp215fxx/a35 <a35 app> -d build_a35
@@ -74,29 +94,65 @@ west build -b stm32mp215f_dk/stm32mp215fxx/m33 <m33 app> -d build_m33
 west mp215-flash --a35 build_a35 --m33 build_m33
 ```
 
-## Flash and run
+`--a35` and `--m33` take a build directory or a `zephyr.bin`, for all three commands.
+</details>
 
-Boot switches (SW2 = BOOT0/BOOT1, SW1 = BOOT2/BOOT3):
+## Load and run
 
-| BOOT0 | BOOT1 | BOOT2 | BOOT3 | Mode |
-|---|---|---|---|---|
-| 0 | 0 | 0 | 0 | USB (CubeProgrammer, on the USB-C port) |
-| 1 | 0 | 0 | 0 | microSD card |
+| Command | Before | Result | After |
+|---|---|---|---|
+| `west mp215-run` | switches 0000, reset | both cores run from RAM, card untouched | (gone on reset) |
+| `west mp215-flash` | switches 0000, reset | microSD written: `Flashing service completed successfully` | BOOT0 = 1, reset: boots from the card on every power-up |
+| `west mp215-sdimg` | | `build/mp215-sdcard.img` | write it with a card reader, BOOT0 = 1 |
 
-| Command | What it does |
-|---|---|
-| `west mp215-flash` | writes the microSD card over USB-C (switches 0000, reset first), then set BOOT0=1 and reset |
-| `west mp215-run` | RAM boot over USB-C for quick tests, nothing written (switches 0000, reset first) |
-| `west mp215-sdimg` | writes `build/mp215-sdcard.img` to put on a card with Etcher/`dd` (BOOT0=1) |
+- `mp215-run` ends with a CubeProgrammer timeout error after partition `0x03`: expected, the images
+  were already sent (CubeProgrammer waits for a U-Boot that never comes).
+- `mp215-flash` RAM-loads a flasher (TF-A + OP-TEE + U-Boot `stm32prog`) that writes the card.
+  The card then holds only TF-A and one FIP with both Zephyr images.
+- `mp215-sdimg` needs no USB download: write the image with Balena Etcher or
+  `dd if=build/mp215-sdcard.img of=/dev/sdX bs=1M conv=fsync`.
 
-`mp215-flash` loads a flasher (TF-A + OP-TEE + U-Boot `stm32prog`) into RAM, which writes
-the card. The card itself holds only TF-A and the FIP with both Zephyr images.
+## Examples
 
-Consoles: TF-A and A35 on USART2 (VCPA35, CN2); M33 on UART4 (VCPM33, CN1).
+| Example | Shows | You should see |
+|---|---|---|
+| `apps/hello` | both cores running | `Hello from stm32mp215f_dk/...`, then `[a35]`/`[m33] uptime ...` |
+| `apps/rpmsg_ping` | OpenAMP RPMsg between the cores | A35: `Master core received a message: 1, 3, 5 ...` |
+| `apps/eth_bridge` | LAN access for the M33 through the A35 | each core gets its own DHCP address and answers ping |
+| `zephyr/samples/net/dhcpv4_client` | Ethernet on the A35 | the A35 gets a DHCP address and answers ping |
 
-## Ethernet (Cortex-A35)
+The apps build and run like `hello`:
 
-ETH1 (RJ45, 100 Mbit/s RMII, LAN8742A PHY) works with Zephyr's networking stack on the A35:
+```bash
+west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/<app>
+west mp215-run
+```
+
+### RPMsg: `apps/rpmsg_ping`
+
+```
+A35 (host)  <── OpenAMP RPMsg ──>  M33 (remote)
+   IPCC1 mailbox + shared DDR 0x81200000 (64 KB, non-cacheable on the A35)
+```
+
+The cores pass a counter back and forth up to 99. The M33 prints on its own console (VCPM33).
+
+### Network for the M33: `apps/eth_bridge`
+
+```
+LAN ── RJ45 ── A35:  ETH1 <──> Ethernet bridge <──> IPC Ethernet
+                     (bridge gets a DHCP address)        ║
+                                                         ║  ICMsg over IPCC1 + 2 × 32 KiB shared DDR
+                                                         ║
+               M33:                                 IPC Ethernet  (own MAC, own DHCP address)
+```
+
+Zephyr's IPC Ethernet driver (`zephyr,ipc-ethernet`, upstream PR #128531) sends each frame as one
+ICMsg message. On the A35, Zephyr's Ethernet bridge joins that link with the RJ45 port.
+
+### Ethernet on the A35
+
+ETH1 (RJ45, 100 Mbit/s RMII, LAN8742A PHY) works with Zephyr's networking stack:
 
 ```bash
 west build -b stm32mp215f_dk/stm32mp215fxx/a35 zephyr/samples/net/dhcpv4_client -d build_eth
@@ -104,68 +160,53 @@ west build -b stm32mp215f_dk/stm32mp215fxx/m33 zephyr/samples/hello_world -d bui
 west mp215-run --a35 build_eth --m33 build_m33
 ```
 
-The board gets an address by DHCP and answers ping. Without OP-TEE, the patched TF-A does the
-setup Ethernet needs: PHY 3.3 V rail on, PLL6 and the 50 MHz RMII clock, GPIOs and DMA bus
-masters handed to the normal world.
+Without OP-TEE, the patched TF-A does the setup Ethernet needs: PHY 3.3 V rail on, PLL6 and the
+50 MHz RMII clock, GPIOs and DMA bus masters handed to the normal world.
 
-## A35 ↔ M33 communication (RPMsg)
+## Reference
 
-`apps/rpmsg_ping`: OpenAMP RPMsg between the cores, over the IPCC1 mailbox and shared DDR
-(`0x81200000`, 64 KB, non-cacheable on the A35). The A35 is the host, the M33 the remote; they
-pass a counter back and forth up to 99.
+### Zephyr branch
 
-```bash
-west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/rpmsg_ping
-west mp215-run
-```
+`west.yml` pins `mariopaja/zephyr` branch `stm32mp215f-dk/a35`: Zephyr main plus
 
-The A35 console shows `Master core received a message: 1, 3, 5 ...`; the M33 side prints on
-its console (VCPM33).
+- Cortex-A35 (AArch64) support for the SoC and board, including its interrupt controller
+- the STM32 Ethernet driver on STM32MP2, Ethernet enabled on the A35
+- IPCC1 mailbox on the A35, and the STM32 IPCC MBOX driver (upstream PR #128524)
+- the IPC Ethernet driver (upstream PR #128531)
+- an Ethernet bridge fix: IPv4 broadcast/multicast without ARP (needed for the A35 DHCP in `eth_bridge`)
 
-## Network for the M33 (Ethernet bridge)
-
-`apps/eth_bridge`: the M33 gets its own MAC and IP address on the LAN. Zephyr's IPC Ethernet
-driver (compatible `zephyr,ipc-ethernet`, on the Zephyr branch until upstream PR #128531 is
-merged) links the cores: each frame is one ICMsg message over two 32 KiB regions of shared DDR,
-with IPCC1 as MBOX. On the A35, Zephyr's Ethernet bridge joins that link with the RJ45 port.
-
-```bash
-west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/eth_bridge
-west mp215-run
-```
-
-Both cores get their own DHCP address (the A35 on the bridge interface) and answer ping.
-The A35 DHCP needs a Zephyr bridge fix (IPv4 broadcast without ARP), on the Zephyr branch.
-
-## Memory map (DDR)
+### Memory map (DDR)
 
 | Range | Use | Access |
 |---|---|---|
-| `0x80000000`–`0x81400000` | M33 Zephyr (code `0x80100000`, data `0x80a00000`), IPC shared memory `0x81200000` | non-secure, A35 + M33 + DMA |
-| `0x81fc0000`–`0x84000000` | BL31 context, (unused) OP-TEE area | secure |
-| `0x84000000`–`0x86000000` | A35 Zephyr | non-secure, A35 |
+| `0x80000000`–`0x81400000` | M33 Zephyr: code `0x80100000`, data `0x80a00000`<br>IPC shared memory: `0x81200000` | non-secure: A35, M33, DMA |
+| `0x81fc0000`–`0x84000000` | BL31 context, unused OP-TEE area | secure |
+| `0x84000000`–`0x86000000` | A35 Zephyr | non-secure: A35 |
 
-## Repository
+### Repository layout
 
-| Path | Content |
-|---|---|
-| `AGENTS.md` / `CLAUDE.md` | guide for contributors and AI coding agents |
-| `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
-| `apps/eth_bridge` | example: LAN access for the M33 through the A35 |
-| `apps/rpmsg_ping` | example: RPMsg between the A35 and the M33 |
-| `apps/hello` | example: `a35/` and `m33/` apps, built together by sysbuild or each on its own |
-| `scripts/` | the `west mp215-*` commands |
-| `firmware/prebuilt` | boot firmware used by the commands (`SHA256SUMS`) |
-| `firmware/build_firmware.sh` | rebuilds `prebuilt/` from pinned ST sources + patches |
-| `firmware/tools` | FIP packer and GPT writer (no `fiptool`/`sgdisk` needed) |
+```
+apps/
+  hello/               a35/ + m33/ apps, built together by sysbuild or each on its own
+  rpmsg_ping/          RPMsg between the A35 and the M33
+  eth_bridge/          LAN access for the M33 through the A35
+scripts/               the west mp215-* commands
+firmware/
+  prebuilt/            boot firmware used by the commands (checked by SHA256SUMS)
+  patches/tf-a/        the four TF-A patches
+  tools/               FIP packer and GPT writer (no fiptool/sgdisk needed)
+  build_firmware.sh    rebuilds prebuilt/ from pinned ST sources + patches
+west.yml               pins Zephyr (with the A35 support) and the modules it needs
+AGENTS.md, CLAUDE.md   guide for contributors and AI coding agents
+```
 
-## Rebuilding the firmware
+### Boot firmware
 
-`firmware/prebuilt/` holds everything the commands load besides Zephyr: TF-A for SD and USB
-boot, the DDR firmware, and the USB flasher (TF-A + OP-TEE + U-Boot `stm32prog`). Rebuild it
-only to change the boot firmware.
+`firmware/prebuilt/` holds everything the commands load besides Zephyr: TF-A for SD and USB boot,
+the DDR firmware, and the USB flasher (TF-A + OP-TEE + U-Boot `stm32prog`). Rebuild it only to
+change the boot firmware.
 
-The TF-A patches (`firmware/patches/tf-a`, also as branch
+TF-A patches (`firmware/patches/tf-a`, same commits as branch
 [`zephyr-m33-load-v2.14`](https://github.com/mariopaja/arm-trusted-firmware/tree/zephyr-m33-load-v2.14)),
 all active with the build flag `STM32MP_M33_FW=1`:
 
@@ -180,7 +221,7 @@ Sources (all from github.com/STMicroelectronics):
 
 | Component | Branch | Commit | License |
 |---|---|---|---|
-| arm-trusted-firmware | v2.14-stm32mp | `2b8feb9eee64` + `firmware/patches/tf-a` (same commits as branch [`zephyr-m33-load-v2.14`](https://github.com/mariopaja/arm-trusted-firmware/tree/zephyr-m33-load-v2.14)) | BSD-3-Clause |
+| arm-trusted-firmware | v2.14-stm32mp | `2b8feb9eee64` + `firmware/patches/tf-a` | BSD-3-Clause |
 | optee_os (flasher only) | 4.8.0-stm32mp | `e7f999a40ee2` | BSD-2-Clause |
 | u-boot (flasher only) | v2026.04-stm32mp | `89a83818f9c0`, unmodified | GPL-2.0+ |
 | DDR PHY firmware | from TF-A tree | | ST license |
@@ -190,8 +231,11 @@ sudo apt install bison flex libssl-dev   # U-Boot host tools
 mp215-zephyr/firmware/build_firmware.sh  # sources go to ../firmware-src, output to prebuilt/
 ```
 
-To build TF-A by hand (e.g. while changing it), from the fork branch above; this is the SD-card
-variant, the script shows the USB and flasher variants:
+<details>
+<summary>Build TF-A by hand (e.g. while changing it)</summary>
+
+From the fork branch above. This is the SD-card variant; `build_firmware.sh` shows the USB and
+flasher variants.
 
 ```bash
 make CROSS_COMPILE=<aarch64 bare-metal prefix> PLAT=stm32mp2 STM32MP_LPDDR4_TYPE=1 \
@@ -200,6 +244,7 @@ make CROSS_COMPILE=<aarch64 bare-metal prefix> PLAT=stm32mp2 STM32MP_LPDDR4_TYPE
 
 With the Zephyr SDK compiler also pass `LD=<prefix>ld.bfd ENABLE_LTO=0` (its GCC adds a default
 linker script). Copy the results into `firmware/prebuilt/sd/` as `build_firmware.sh` does.
+</details>
 
 ## Limitations
 

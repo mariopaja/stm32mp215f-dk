@@ -124,10 +124,10 @@ its console (VCPM33).
 
 ## Network for the M33 (Ethernet bridge)
 
-`apps/eth_bridge`: the M33 gets its own MAC and IP address on the LAN. A small Ethernet driver
-(`drivers/ethernet/eth_shm.c`, compatible `zephyr,shm-ethernet`) links the cores: one ring of
-1536-byte frame slots per direction in shared DDR, IPCC1 as doorbell. On the A35, Zephyr's
-Ethernet bridge joins that link with the RJ45 port.
+`apps/eth_bridge`: the M33 gets its own MAC and IP address on the LAN. Zephyr's IPC Ethernet
+driver (compatible `zephyr,ipc-ethernet`, on the Zephyr branch until upstream PR #128531 is
+merged) links the cores: each frame is one ICMsg message over two 32 KiB regions of shared DDR,
+with IPCC1 as MBOX. On the A35, Zephyr's Ethernet bridge joins that link with the RJ45 port.
 
 ```bash
 west build --sysbuild -b stm32mp215f_dk/stm32mp215fxx/a35 mp215-zephyr/apps/eth_bridge
@@ -152,7 +152,6 @@ The A35 DHCP needs a Zephyr bridge fix (IPv4 broadcast without ARP), on the Zeph
 | `AGENTS.md` / `CLAUDE.md` | guide for contributors and AI coding agents |
 | `west.yml` | pins Zephyr (with STM32MP215 Cortex-A35 support) and hal_stm32 |
 | `apps/eth_bridge` | example: LAN access for the M33 through the A35 |
-| `drivers/ethernet` | `zephyr,shm-ethernet`: Ethernet between cores over shared memory |
 | `apps/rpmsg_ping` | example: RPMsg between the A35 and the M33 |
 | `apps/hello` | example: `a35/` and `m33/` apps, built together by sysbuild or each on its own |
 | `scripts/` | the `west mp215-*` commands |

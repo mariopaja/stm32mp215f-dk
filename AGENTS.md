@@ -8,7 +8,7 @@ STM32MP215F-DK, Cortex-A35 (AArch64) + Cortex-M33, booted by TF-A without OP-TEE
 
 | What | Where | Notes |
 |---|---|---|
-| This repo (west manifest + Zephyr module) | `mariopaja/stm32mp215f-dk` | apps, west commands, prebuilt firmware, `zephyr,shm-ethernet` driver |
+| This repo (west manifest + Zephyr module) | `mariopaja/stm32mp215f-dk` | apps, west commands, prebuilt firmware |
 | Zephyr with the A35 support | `mariopaja/zephyr`, branch `stm32mp215f-dk/a35` | pinned by `west.yml`: SoC `soc/st/stm32/stm32mp2x/a35/`, DTS `dts/arm64/st/mp2/`, board `boards/st/stm32mp215f_dk/*a35*` |
 | TF-A | `mariopaja/arm-trusted-firmware`, branch `zephyr-m33-load-v2.14` | same commits as `firmware/patches/tf-a/` |
 
@@ -89,7 +89,7 @@ Build traps:
 | DDR range | Use |
 |---|---|
 | `0x80100000` / `0x80a00000` | M33 code / data |
-| `0x81200000`, 64 KB | IPC / shm-ethernet shared memory (apps' overlays) |
+| `0x81200000`, 64 KB | IPC shared memory (apps' overlays) |
 | `0x81fc0000`–`0x84000000` | secure (BL31 context, OP-TEE area) |
 | `0x84000000`, 32 MB | A35 Zephyr |
 | `0x87000000` | TF-A USB download buffer: keep outside the non-secure windows |

@@ -1,4 +1,4 @@
-From feb395f95d21e23ca20c81bff4dbc6cab2d94f6d Mon Sep 17 00:00:00 2001
+From 5bdf4d0be3f41ee5dca1f8c8a8e4934b77580664 Mon Sep 17 00:00:00 2001
 From: Mario Paja <mariopaja@hotmail.com>
 Date: Wed, 9 Dec 2026 13:25:20 +0100
 Subject: [PATCH] plat: st: stm32mp2: clock STGEN from HSE without OP-TEE

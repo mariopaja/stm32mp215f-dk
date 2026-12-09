@@ -1,0 +1,65 @@
+/*
+ * Copyright (c) 2026 Mario Paja
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * XIAO ESP32S3 pins for the two STM32MP215F-DK consoles (3.3 V, 115200 8N1).
+ * D6 (GPIO43) is left alone: the ESP32-S3 boot ROM prints on it at every reset,
+ * which would end up as input on a core's console.
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+/ {
+	aliases {
+		a35-console = &uart1;
+		m33-console = &uart2;
+	};
+};
+
+&pinctrl {
+	uart1_mux: uart1_mux {
+		group1 {
+			pinmux = <UART1_TX_GPIO2>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART1_RX_GPIO1>;
+			bias-pull-up;
+		};
+	};
+
+	uart2_mux: uart2_mux {
+		group1 {
+			pinmux = <UART2_TX_GPIO8>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART2_RX_GPIO7>;
+			bias-pull-up;
+		};
+	};
+};
+
+/* A35 + TF-A console (USART2): D0 = RX from PA4, D1 = TX to PA8 */
+&uart1 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart1_mux>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* M33 console (UART4): D8 = RX from PH7, D9 = TX to PH8 */
+&uart2 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart2_mux>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* SPI2 uses D8-D10 on this board */
+&spi2 {
+	status = "disabled";
+};

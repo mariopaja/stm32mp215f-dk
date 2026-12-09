@@ -175,6 +175,15 @@ Without OP-TEE, the patched TF-A does the setup Ethernet needs: PHY 3.3 V rail o
 - the IPC Ethernet driver (upstream PR #128531)
 - an Ethernet bridge fix: IPv4 broadcast/multicast without ARP (needed for the A35 DHCP in `eth_bridge`)
 
+It also pulls in only the modules the builds need:
+
+| Module | Used by |
+|---|---|
+| `hal_stm32` | STM32 drivers on both cores |
+| `cmsis_6` | Cortex-M33 core support |
+| `open-amp` | `apps/rpmsg_ping` |
+| `hal_espressif` | `tools/console_mux` only: it runs on a XIAO ESP32S3, not on the STM32MP215F-DK. About 350 MB; without it everything else still builds |
+
 ### Memory map (DDR)
 
 | Range | Use | Access |
@@ -191,6 +200,7 @@ apps/
   rpmsg_ping/          RPMsg between the A35 and the M33
   eth_bridge/          LAN access for the M33 through the A35
 scripts/               the west mp215-* commands
+tools/console_mux/     XIAO ESP32S3 app: both consoles, tagged, on one USB port
 firmware/
   prebuilt/            boot firmware used by the commands (checked by SHA256SUMS)
   patches/tf-a/        the five TF-A patches

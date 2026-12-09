@@ -17,6 +17,7 @@ manifest:
       import:
         name-allowlist:
           - cmsis_6
+          - hal_espressif # XIAO ESP32S3 console mux (tools/console_mux)
           - hal_stm32
           - open-amp
   self:
